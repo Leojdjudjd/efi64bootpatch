@@ -8,10 +8,19 @@ RAM_MB="${2:-4096}"
 QEMU="${QEMU:-qemu-system-x86_64}"
 cd "$PROJECT"
 
-[ -f build/outer/OVMF_CODE.fd ] || { echo "❌ 先跑 scripts/build-outer.sh"; exit 1; }
+if [ -f assets/outer/OVMF_CODE.fd ]; then
+    OUTER_CODE="$PROJECT/assets/outer/OVMF_CODE.fd"
+    OUTER_VARS="$PROJECT/assets/outer/OVMF_VARS.fd"
+elif [ -f build/outer/OVMF_CODE.fd ]; then
+    OUTER_CODE="$PROJECT/build/outer/OVMF_CODE.fd"
+    OUTER_VARS="$PROJECT/build/outer/OVMF_VARS.fd"
+else
+    echo "❌ 没有外层 OVMF (assets/outer/ 或 build/outer/), 先跑 scripts/build-outer.sh"
+    exit 1
+fi
 [ -f build/esp.img ] || { echo "❌ 先跑 scripts/make-esp.sh"; exit 1; }
 
-cp build/outer/OVMF_VARS.fd build/OVMF_VARS.fd
+cp "$OUTER_VARS" build/OVMF_VARS.fd
 rm -f build/dbgcon.log
 mdel -i build/esp.img@@1M "::/inner.txt" 2>/dev/null || true
 
@@ -23,7 +32,7 @@ echo
 
 exec "$QEMU" -accel tcg -cpu qemu64 -M pc -m "$RAM_MB" -smp 2 \
   -vga none -device ramfb \
-  -drive if=pflash,format=raw,readonly=on,file="$PROJECT/build/outer/OVMF_CODE.fd" \
+  -drive if=pflash,format=raw,readonly=on,file="$OUTER_CODE" \
   -drive if=pflash,format=raw,file=build/OVMF_VARS.fd \
   -drive file=build/esp.img,if=none,id=esp,format=raw \
   -device ide-hd,drive=esp,bootindex=1 \

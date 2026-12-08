@@ -6,12 +6,10 @@ cd "$PROJECT"
 
 [ -f OVMF32.fd ] || { echo "❌ 没有 OVMF32.fd，先跑 scripts/build-inner.sh"; exit 1; }
 
-echo "===== 生成 ovmf32_constants.h ====="
-rm -f build/ovmf32_constants.h
-python3 tools/gen_ovmf32.py OVMF32.fd build/ovmf32_constants.h
-
+mkdir -p build
 echo "===== 编译 BOOTX64.EFI ====="
-make TOOLCHAIN_PREFIX="/usr/bin/" all payload
+# Makefile 依赖规则会自动跑 gen_ovmf32.py；payload 是 efi32boot 遗留的 32 位目标，64→64 不需要
+make TOOLCHAIN_PREFIX="/usr/bin/" all
 
 echo "✅ BOOTX64.EFI 已生成"
 file BOOTX64.EFI

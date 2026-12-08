@@ -19,7 +19,7 @@ sed -i 's|^\(\s*\)OvmfPkg/QemuVideoDxe/QemuVideoDxe.inf|\1# OvmfPkg/QemuVideoDxe
 sed -i 's|^\(\s*\)INF\s\+OvmfPkg/QemuVideoDxe/QemuVideoDxe.inf|\1# INF OvmfPkg/QemuVideoDxe/QemuVideoDxe.inf|' "$FDF"
 sed -i 's/^DEFINE MEMFD_BASE_ADDRESS = .*/DEFINE MEMFD_BASE_ADDRESS = 0x40000000/' "$INC"
 
-INNER_LOGO="$PROJECT/build/inner_logo.bmp"
+INNER_LOGO="$PROJECT/assets/inner_logo.bmp"
 if [ -f "$INNER_LOGO" ]; then
     echo "===== Applying inner red logo: $INNER_LOGO ====="
     cp "$INNER_LOGO" "$LOGO"

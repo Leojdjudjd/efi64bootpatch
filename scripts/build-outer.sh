@@ -32,7 +32,9 @@ set -u
 rm -rf Build/OvmfX64
 build -a X64 -t GCC -p OvmfPkg/OvmfPkgX64.dsc -b DEBUG -j "$(nproc)"
 
-mkdir -p "$PROJECT/build/outer"
+mkdir -p "$PROJECT/build/outer" "$PROJECT/assets/outer"
 cp Build/OvmfX64/DEBUG_GCC/FV/OVMF_CODE.fd "$PROJECT/build/outer/"
 cp Build/OvmfX64/DEBUG_GCC/FV/OVMF_VARS.fd "$PROJECT/build/outer/"
+cp Build/OvmfX64/DEBUG_GCC/FV/OVMF_CODE.fd "$PROJECT/assets/outer/"
+cp Build/OvmfX64/DEBUG_GCC/FV/OVMF_VARS.fd "$PROJECT/assets/outer/"
 echo "✅ 外层 OVMF: $PROJECT/build/outer/"
