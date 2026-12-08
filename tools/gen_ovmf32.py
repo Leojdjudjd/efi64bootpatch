@@ -66,7 +66,10 @@ def find_pe32(data):
         nsec = struct.unpack_from("<H", data, b + e + 6)[0]
         optsz = struct.unpack_from("<H", data, b + e + 20)[0]
         magic = struct.unpack_from("<H", data, b + e + 24)[0]
-        if mach != 0x14C or magic != 0x10B or nsec == 0 or nsec > 8:
+        # PE32 (0x10B/0x14C) or PE32+ (0x20B/0x8664)
+        if magic not in (0x10B, 0x20B) or mach not in (0x14C, 0x8664):
+            continue
+        if nsec == 0 or nsec > 16:
             continue
         if optsz < 0xE0:
             continue
@@ -78,13 +81,16 @@ def pe_info(pe):
     e = struct.unpack_from("<I", pe, 0x3C)[0]
     nsec = struct.unpack_from("<H", pe, e + 6)[0]
     optsz = struct.unpack_from("<H", pe, e + 20)[0]
+    magic = struct.unpack_from("<H", pe, e + 24)[0]
     entry = struct.unpack_from("<I", pe, e + 0x28)[0]
-    base = struct.unpack_from("<I", pe, e + 0x34)[0]
-    sect = e + 24 + optsz
-    # data directory 5 (IMAGE_DIRECTORY_ENTRY_BASERELOC); the directories
-    # start at offset 0x60 of the PE32 optional header
-    reloc_rva = struct.unpack_from("<I", pe, e + 24 + 0x60 + 5 * 8)[0]
-    reloc_size = struct.unpack_from("<I", pe, e + 24 + 0x60 + 5 * 8 + 4)[0]
+    if magic == 0x20B:                     # PE32+
+        base = struct.unpack_from("<Q", pe, e + 24 + 0x18)[0]
+        dd_off = e + 24 + 0x70
+    else:                                  # PE32
+        base = struct.unpack_from("<I", pe, e + 24 + 0x1C)[0]
+        dd_off = e + 24 + 0x60
+    reloc_rva  = struct.unpack_from("<I", pe, dd_off + 5 * 8)[0]
+    reloc_size = struct.unpack_from("<I", pe, dd_off + 5 * 8 + 4)[0]
     return entry, base, reloc_rva, reloc_size
 
 
@@ -99,6 +105,11 @@ def find_sec_entry_constants(pe, entry_rva):
         mov  eax, PcdOvmfSecPeiTempRamBase + PcdOvmfSecPeiTempRamSize
         mov  esp, eax
     """
+    e = struct.unpack_from("<I", pe, 0x3C)[0]
+    magic = struct.unpack_from("<H", pe, e + 24)[0]
+    if magic == 0x20B:
+        # PE32+: Ia32 SEC stub scan does not apply (no imm32 PCDs).
+        return None, None, None, None
     code = pe[entry_rva:entry_rva + 0x60]
     init_value = temp_base = temp_size_dwords = stack_top = None
     i = 0

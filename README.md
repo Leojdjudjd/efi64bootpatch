@@ -1,197 +1,123 @@
-# efi32boot
+# efi64boot - 64-to-64 UEFI firmware chainloader
 
-**Your firmware is 64-bit. Your operating system only speaks 32-bit UEFI. This
-is the bridge between them.**
+64 位宿主固件（OVMF）通过一个普通 .efi 应用，把控制权移交给一个完整的内嵌 64 位 OVMF 固件。
+两个固件用不同的地址空间，互不干扰。
 
-Some machines shipped with 64-bit-only UEFI and no Compatibility Support
-Module. They simply cannot start a 32-bit EFI bootloader — which is awkward if
-the OS you need is 32-bit. `efi32boot` fixes that by carrying a complete
-32-bit OVMF firmware inside an ordinary 64-bit EFI application.
+## 它做了什么
 
-It does not emulate a CPU. It drops the processor out of long mode, into
-32-bit protected mode, and hands control to a real IA32 firmware. That
-firmware then boots whatever 32-bit EFI OS you give it, exactly as it would
-on native hardware.
+    QEMU
+     +- 外层 OVMF（MEMFD=0x800000，带 QemuVideoDxe）
+         +- 外层 UEFI Shell
+             +- startup.nsh: 创建 inner.txt -> 执行 loader.efi
+                 +- loader.efi
+                     +- 从 OVMF.fd 解析 PE32+ SEC 模块
+                     +- 复制到 RAM 4GiB 以下 + DIR64 重定位
+                     +- NOP 掉 12 处 CpuDeadLoop + debugcon 检测
+                     +- 清 CR0.WP
+                     +- RBP=BootFv + 64 位 jmp
+                         +- 内层 OVMF（MEMFD=0x40000000，无 QemuVideoDxe）
+                             +- SEC -> PEI -> DXE -> BDS
+                                 +- 内层 UEFI Shell（检测到 inner.txt）
+                                     +- 启动 ISO（ramfb GOP）
+                                         +- Win10 安装程序 GUI
 
-> This is a research prototype, built with a lot of AI assistance and a lot of
-> human debugging. It is not production software. Please read the safety note
-> before pointing it at anything you care about.
+## 前置依赖
 
-## How it works
+- EDK2 stable202505 以上（默认 $HOME/edk2）
+- MinGW-w64、nasm、iasl、mtools、dosfstools
+- QEMU 8.0+
+- 64 位 Windows/Linux ISO（用于测试）
 
-```
-64-bit host firmware
-    └── BOOTX64.EFI  (this project)
-            ├── copies the embedded OVMF32 image below 4 GiB
-            ├── rebases its SEC core, reserves the MEMFD region
-            ├── leaves long mode -> compatibility mode -> 32-bit protected mode
-            └── jumps into OVMF32 SEC
-                    └── PEI -> DXE -> BDS -> any 32-bit EFI OS
-```
+## 构建
 
-The loader deliberately knows nothing about operating systems. It does not
-look for `boot.wim`, `bootmgfw.efi`, `BCD` or any other named file, it does
-not rewrite `BootOrder`, and it does not delete anything belonging to your OS.
-Boot policy belongs to the inner firmware, which means the same binary works
-for Linux, BSD, Windows or anything else that can boot as a 32-bit EFI image.
+    ./scripts/build-all.sh
 
-The platform layer is generic too: host-bridge IDs are only printed in the
-log, and the ACPI power-management device is found by PCI class code from any
-vendor. One build works on QEMU i440FX, Q35, VMware, and chipsets that do not
-have a name yet. There is no "VMware edition".
+依次编译：
+1. 内层 OVMF（OvmfPkgX64.dsc，注释 QemuVideoDxe，MEMFD=0x40000000）
+2. 外层 OVMF（OvmfPkgX64.dsc，带 QemuVideoDxe，MEMFD=0x800000）
+3. Loader（BOOTX64.EFI）
+4. ESP 镜像（含 Shell.efi、loader.efi、startup.nsh）
 
-## What's in here
+## 运行
 
-| file | what it does |
-| --- | --- |
-| `main.c` | UEFI bootstrap, memory map, firmware relocation, mode hand-off |
-| `transition.asm` | GDT, CR0/paging teardown, the 32-bit jump |
-| `ovmf32_blob.S` | embeds `OVMF32.fd` into the EFI application |
-| `tools/gen_ovmf32.py` | reads SEC offsets out of a firmware image |
-| `build/ovmf32_constants.h` | generated from the shipped `OVMF32.fd` |
-| `shared/` | platform-neutral quirks + the EDK2 patch/rebuild tooling |
-| `edk2/` | git submodule: the patched [EDK2 fork](https://github.com/devtinoimao/edk2/tree/hosted-firmware) |
-| `make_esp.sh` | builds a generic ESP containing just the loader |
-| `test_qemu.sh` | OS-neutral smoke test — no OS files needed |
+    ./scripts/run.sh /path/to/windows.iso
 
-## Status
+## 关键技术点
 
-| environment | result |
-| --- | --- |
-| QEMU 10.2.2 `-M pc`, `-m 2048` | hand-off → SEC → PEI → DXE → BDS, no asserts |
-| QEMU 10.2.2 `-M q35`, `-m 2048` | same; PM device found at `00:1F.0` by class `06:01` |
-| VMware Workstation 26.0.1 | **passes.** `8086:7190`, PM at `00:07.3`, generic fallback, full chain to BDS, zero asserts |
-| Forced unknown DID (`8086:DEAD`) | passes — proves nothing is keyed to a chipset |
-| Real hardware, early Intel Macs | not validated end-to-end; detection and diagnostics only |
+### 1. 双 OVMF 构建（地址隔离）
 
-The original VMware failure was
-`AcpiTimerLibConstructor: Unknown Host Bridge Device ID: 0x7190` followed by
-an ASSERT in SEC. That was fixed in the firmware source, not papered over in
-the loader: VID/DID are read-only PCI config registers, so no bootloader can
-spoof them. A real VMware serial log is kept at `vmware_universal_test.log`.
+外层用标准 MEMFD_BASE_ADDRESS = 0x800000，内层改成 0x40000000。
+两边都在自己的地址空间里运行，SEC 里的 PCD 常量各自对齐。
 
-## Build it
+### 2. PE32+ 支持
 
-You need Python 3, `make`, a MinGW-w64 cross toolchain and NASM. The repo
-ships a helper that installs a private toolchain so you don't have to touch
-system packages:
+tools/gen_ovmf32.py 原本只识别 PE32（0x10b magic），加了 PE32+ 分支
+（0x20b magic，8 字节 ImageBase，DataDirectory 偏移从 0x60 改 0x70）。
 
-```bash
-git clone --recurse-submodules https://github.com/devtinoimao/efi32boot.git
-cd efi32boot
+### 3. SEC assert 绕过
 
-./setup_toolchain.sh ./toolchain
-export PATH="$PWD/toolchain/usr/bin:$PATH"
+内层 SEC 从 SecCoreStartupWithStack 入口进入时，会撞上两类"前置检查失败"：
 
-make all                 # -> BOOTX64.EFI
-```
+- debugcon 读回检查：IoRead8(0x402) 期望 0xE9，QEMU 的 isa-debugcon 是只写设备，
+  读回 0xFF -> NOP 掉 jnz CpuDeadLoop
+- CR3 / TempRam assert：SEC 假设从 reset vector 进来，CR3 指向
+  PcdOvmfSecPageTablesBase -> NOP 掉 12 处 call CpuDeadLoop
 
-`OVMF32.fd` is included, so you do **not** need to build EDK2 just to compile
-the loader. The submodule is only needed if you want to rebuild the firmware
-yourself.
+### 4. CR0.WP = 0
 
-### Rebuilding the embedded firmware
+内层想写外层标记为只读的页，CR0.WP=1 时会 #PF。清 bit 16（btr rax, 16）
+后 CPU 允许内核态写只读页。
 
-The `edk2` submodule points at branch `hosted-firmware` of
-`devtinoimao/edk2`. It contains a platform-neutral OVMF plus the local build
-settings (IA32 MEMFD at `0x40000000`, KVM host-CPU MSR fix). If you cloned
-without `--recurse-submodules`:
+### 5. VGA vs ramfb
 
-```bash
-git submodule update --init --depth 1 edk2
-```
+内层带 QemuVideoDxe 时会在 DxeCore 建 GCD 阶段卡在 Pml5=1 Pml4=2 --
+QEMU 的 VGA BAR 状态和外层的 HOB 不一致。
 
-The build runs inside the `localhost/edk2-builder:bookworm` podman image
-(GCC 12, NASM, iasl, EDK2 BaseTools). From the combined workspace:
+解决方案：内层禁 QemuVideoDxe，两边都用 -vga none -device ramfb。
+ramfb 是纯内存 framebuffer，无 PCI 枚举，无 GCD 冲突。
 
-```bash
-bash shared/rebuild_ovmf.sh
-```
+### 6. Marker 防递归
 
-That rebuilds the IA32 firmware, regenerates `build/ovmf32_constants.h` and
-relinks the loader. If you'd rather apply the change by hand,
-`shared/patch_ovmf_platform.py` is idempotent and
-`shared/patches/ovmf-platform-portability.patch` is a plain `git apply`-able
-diff. `efi64boot` uses the same fork at a different MEMFD base.
+startup.nsh 第一次跑时创建 inner.txt 并执行 loader.efi。内层 BDS 重新加载
+Shell.efi -> 同一个 startup.nsh 检测到 inner.txt -> 走"内层分支"
+（启动 OS 或停在 Shell），不会再次执行 loader.efi。
 
-## Test it
+## 已知限制
 
-The smoke test needs no OS at all — it just proves the hand-off works:
+- 必须用 -vga none -device ramfb，VGA + ramfb 同时存在会再次触发 GCD 冲突
+- 内层 GUI 依赖 ramfb 提供的 GOP
+- 仅测试过 Win10 / Alpine Linux
+- 内层 SEC 大小硬编码 0xEA44，换 OVMF 版本需要重新测量
 
-```bash
-./test_qemu.sh -M pc          # or -M q35
-```
+## 目录结构
 
-### Booting a real OS from an ISO you supply
+    .
+    ├── main.c                  # loader 主体
+    ├── transition.asm          # 64->64 跳转 + CPU 状态清理
+    ├── ovmf32_blob.S           # 把 OVMF32.fd 嵌进 PE
+    ├── Makefile
+    ├── make_esp.sh             # 基础 ESP 组装脚本
+    ├── OVMF32.fd               # 内层 OVMF 固件
+    ├── BOOTX64.EFI             # 编译产物：loader
+    ├── build/
+    │   ├── outer/              # 外层 OVMF_CODE.fd + OVMF_VARS.fd
+    │   ├── esp.img             # 最终 ESP 镜像
+    │   └── dbgcon.log          # QEMU debugcon 输出
+    ├── tools/
+    │   └── gen_ovmf32.py       # 从 OVMF.fd 提取 SEC 参数
+    └── scripts/
+        ├── build-all.sh
+        ├── build-inner.sh
+        ├── build-outer.sh
+        ├── build-loader.sh
+        ├── make-esp.sh
+        └── run.sh
 
-No OS media is shipped with this repository. Bring your own ISO — a 32-bit
-WinPE image is a perfectly good example, and so is a 32-bit Linux or BSD
-installer. Build a plain ESP with the loader on it, then attach the ISO:
+## 致谢
 
-```bash
-ISO=/path/to/your/winpe-x86.iso        # you provide this file
+基于 devtinoimao/efi32boot 改造。原始项目是 64->32，本项目改成 64->64，
+并额外解决了 PE32+ 解析、VGA/ramfb 隔离、双固件地址分离等问题。
 
-./make_esp.sh                          # -> build/esp.img
-cp /usr/share/edk2/ovmf/OVMF_VARS.fd build/OVMF_VARS.fd
+## License
 
-qemu-system-x86_64 -accel tcg -cpu qemu64 -M pc -m 2048 -smp 2 \
-  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/ovmf/OVMF_CODE.fd \
-  -drive if=pflash,format=raw,file=build/OVMF_VARS.fd \
-  -drive format=raw,file=build/esp.img \
-  -cdrom "$ISO" \
-  -serial file:build/serial.log -display gtk -no-reboot
-```
-
-`./make_esp.sh <OS_TREE_DIR>` can also mirror an arbitrary EFI directory tree
-onto the ESP if you'd rather boot from disk. Nothing in the ESP layout is
-Windows-specific.
-
-One thing that looks like a failure but isn't: installer ISOs often show
-"Press any key to boot from CD or DVD". In a headless run there is nobody to
-press it, so BDS reports `failed to start Boot0001 ...: Time out` and drops to
-the EFI Shell. The inner firmware did find and launch the ISO's
-`\EFI\BOOT\BOOTIA32.EFI` — that line is in the log. Use `-display gtk` and hit
-a key if you want to continue into the installer.
-
-KVM works too (`-accel kvm -cpu host`), but the hosted OVMF32 needs the
-FeatureControl MSR fix described in `docs/KVM_HOST_CPU.md`.
-
-## Demo
-
-The GIF and MP4 in `media/` show the whole chain starting up. They use a
-32-bit Windows setup disc as the *example guest* — that is a test subject,
-not a dependency.
-
-![efi32boot QEMU demo](media/efi32boot_qemu_demo.gif)
-
-Full video: [`media/efi32boot_qemu_demo.mp4`](media/efi32boot_qemu_demo.mp4)
-
-## Be careful
-
-- Do not install this as the primary bootloader on a machine you rely on.
-- The mode switch depends on the host firmware's memory map; a bad map can
-  hang before any output. Always capture the serial log.
-- No Secure Boot guarantees.
-- CSM enabled may send you down a legacy BIOS path and never reach UEFI at
-  all. Test with CSM off first.
-- If something fails, attach the serial log to the issue. That is genuinely
-  the most useful thing you can send.
-
-## Credits and licensing
-
-Our code is **MIT licensed** — see `LICENSE`. The embedded `OVMF32.fd` is
-derived from TianoCore EDK2, which is **BSD-2-Clause-Patent**; upstream
-copyright and license notices remain in force for that work. The EDK2 fork
-is referenced as a submodule rather than vendored, precisely so its
-provenance stays clear. See `NOTICE` for the third-party breakdown.
-
-Prior art worth reading: TianoCore OVMF, GRUB's `i386-efi` target, Intel
-MultiArchUefiPkg (emulation-based), CSMWrap and SeaBIOS (CSM-based). This
-project is a compatibility-mode host, not an emulator and not a legacy CSM.
-
-No Windows ISOs, firmware blobs you downloaded yourself, or generated disk
-images are distributed here. Get those separately, under their own licenses.
-
-This project was heavily AI-assisted; the tested behaviour, the recovery
-steps and the limitations above came from real debugging sessions on QEMU and
-VMware. It is not a vibe-code dump, but it is still experimental firmware.
+MIT
