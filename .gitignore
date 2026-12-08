@@ -1,11 +1,34 @@
+# Build outputs
 build/
+*.efi
+BOOTX64.EFI
+bootx32.efi
+OVMF.fd
+OVMF32.fd.orig
+
+# Debug artifacts
+*.log
 archive-*/
+isos/
+
+# Local toolchain
 toolchain/
+
+# Backup files
 *.bak
 *.bak_*
+*.bak2
+*.bak3
+*.bak4
+*.bak5
 *.efi64bak
 esp-working.img
 README.md.efi32boot.bak
-isos/
+
+# Temporary patch scripts
+patch_gen.py
+patch_main_*.py
+
+# Python
 __pycache__/
 *.pyc
