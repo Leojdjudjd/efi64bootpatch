@@ -1,17 +1,10 @@
-# Build outputs
+# Build outputs (但不包括 assets/)
 build/
-*.efi
-BOOTX64.EFI
-bootx32.efi
-OVMF.fd
-OVMF32.fd.orig
+*.log
 
 # Debug artifacts
-*.log
 archive-*/
 isos/
-
-# Local toolchain
 toolchain/
 
 # Backup files
@@ -32,3 +25,12 @@ patch_main_*.py
 # Python
 __pycache__/
 *.pyc
+
+# NOTE: 故意不忽略 *.efi / *.fd / BOOTX64.EFI
+# 因为它们需要被 assets/ 里的例外规则追踪
+# 项目的 loader 产物 BOOTX64.EFI 在根目录会被 build/ 忽略规则外的东西发现
+# 如果想忽略根目录的 BOOTX64.EFI，单独加:
+/BOOTX64.EFI
+/bootx32.efi
+/OVMF.fd
+/OVMF32.fd.orig
