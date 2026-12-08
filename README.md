@@ -1,5 +1,7 @@
 # efi64boot - 64-to-64 UEFI firmware chainloader
 
+> **本项目依靠 DeepSeek AI 实现**，基于 [devtinoimao/efi32boot](https://github.com/devtinoimao/efi32boot) 深度修改。
+
 64 位宿主固件（OVMF）通过一个普通 .efi 应用，把控制权移交给一个完整的内嵌 64 位 OVMF 固件。
 两个固件用不同的地址空间，互不干扰。
 
@@ -115,8 +117,11 @@ Shell.efi -> 同一个 startup.nsh 检测到 inner.txt -> 走"内层分支"
 
 ## 致谢
 
-基于 devtinoimao/efi32boot 改造。原始项目是 64->32，本项目改成 64->64，
-并额外解决了 PE32+ 解析、VGA/ramfb 隔离、双固件地址分离等问题。
+本项目依靠 **DeepSeek AI** 实现，基于 [devtinoimao/efi32boot](https://github.com/devtinoimao/efi32boot) 深度修改。
+
+原始项目是 64->32（64 位宿主引导 32 位 OVMF），本项目改成 64->64，
+并额外解决了 PE32+ 解析、VGA/ramfb 隔离、双固件地址分离、SEC assert 绕过、
+CR0.WP 清除、marker 防递归、内层 logo 区分等一系列问题。
 
 ## License
 
