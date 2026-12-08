@@ -1,5 +1,10 @@
 # efi64boot - 64-to-64 UEFI firmware chainloader
 
+![Outer Logo](assets/screenshots/01-outer-blue.png)
+![Inner Logo](assets/screenshots/02-inner-red.png)
+![Win10 Installer](assets/screenshots/03-win10.png)
+
+
 > **本项目依靠 DeepSeek AI 实现**，基于 [devtinoimao/efi32boot](https://github.com/devtinoimao/efi32boot) 深度修改。
 
 64 位宿主固件（OVMF）通过一个普通 .efi 应用，把控制权移交给一个完整的内嵌 64 位 OVMF 固件。
