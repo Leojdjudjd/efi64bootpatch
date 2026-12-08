@@ -34,15 +34,16 @@ cat > /tmp/startup.nsh <<'NSH'
 @echo -off
 
 if not exist fs0:\inner.txt then
-  echo [startup.nsh] Outer OVMF: creating inner marker...
+  echo [Outer] Creating marker and launching loader...
   cp fs0:\startup.nsh fs0:\inner.txt
-  echo [startup.nsh] Outer OVMF: launching loader...
   fs0:\loader.efi
   exit
 endif
 
 echo ==============================================
 echo Inner OVMF reached.
+echo Deleting marker to prevent next boot skip...
+del fs0:\inner.txt
 echo ==============================================
 map -r
 for %f in fs1 fs2 fs3 fs4 fs5
