@@ -3,8 +3,28 @@
 # 用法: ./scripts/run.sh [ISO路径] [RAM_MB]
 set -euo pipefail
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
-ISO="${1:-/home/leo/10.iso}"
+if [ $# -lt 1 ]; then
+    echo "用法: $0 <ISO路径> [RAM_MB]"
+    echo ""
+    echo "示例:"
+    echo "  $0 ~/Downloads/alpine-standard-3.21.0-x86_64.iso"
+    echo "  $0 ~/Downloads/Win10_22H2_English_x64.iso 4096"
+    echo ""
+    echo "注意: 你需要自己准备一个 64 位 UEFI 可启动的 ISO。"
+    echo "     免费 ISO 推荐:"
+    echo "       Alpine: https://alpinelinux.org/downloads/"
+    echo "       Ubuntu: https://ubuntu.com/download/server"
+    echo "       Debian: https://www.debian.org/CD/netinst/"
+    exit 1
+fi
+
+ISO="$1"
 RAM_MB="${2:-4096}"
+
+if [ ! -f "$ISO" ]; then
+    echo "❌ ISO 文件不存在: $ISO"
+    exit 1
+fi
 QEMU="${QEMU:-qemu-system-x86_64}"
 cd "$PROJECT"
 
@@ -18,7 +38,10 @@ else
     echo "❌ 没有外层 OVMF (assets/outer/ 或 build/outer/), 先跑 scripts/build-outer.sh"
     exit 1
 fi
-[ -f build/esp.img ] || { echo "❌ 先跑 scripts/make-esp.sh"; exit 1; }
+if [ ! -f build/esp.img ]; then
+    echo "===== build/esp.img 不存在，自动构建 ====="
+    "$PROJECT/scripts/make-esp.sh"
+fi
 
 cp "$OUTER_VARS" build/OVMF_VARS.fd
 rm -f build/dbgcon.log

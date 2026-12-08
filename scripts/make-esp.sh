@@ -10,15 +10,25 @@ IMG="build/esp.img@@1M"
 
 SHELL_EFI=""
 for p in \
+    "$PROJECT/assets/Shell.efi" \
     "$EDK2/Build/OvmfX64/DEBUG_GCC/X64/ShellPkg/Application/Shell/Shell/OUTPUT/Shell.efi" \
     "$EDK2/Build/Shell/DEBUG_GCC/X64/ShellPkg/Application/Shell/Shell/OUTPUT/Shell.efi"; do
     [ -f "$p" ] && SHELL_EFI="$p" && break
 done
-[ -n "$SHELL_EFI" ] || { echo "❌ 找不到 Shell.efi"; exit 1; }
+[ -n "$SHELL_EFI" ] || { echo "❌ 找不到 Shell.efi (assets/Shell.efi 也不在)"; exit 1; }
 
 echo "===== Shell.efi: $SHELL_EFI ====="
 mcopy -o -i "$IMG" "$SHELL_EFI" "::/EFI/BOOT/BOOTX64.EFI"
-mcopy -o -i "$IMG" BOOTX64.EFI "::/loader.efi"
+
+if [ -f "$PROJECT/BOOTX64.EFI" ]; then
+    LOADER="$PROJECT/BOOTX64.EFI"
+elif [ -f "$PROJECT/assets/BOOTX64.EFI" ]; then
+    LOADER="$PROJECT/assets/BOOTX64.EFI"
+else
+    echo "❌ 没有 BOOTX64.EFI (assets/ 或项目根)"
+    exit 1
+fi
+mcopy -o -i "$IMG" "$LOADER" "::/loader.efi"
 
 cat > /tmp/startup.nsh <<'NSH'
 @echo -off

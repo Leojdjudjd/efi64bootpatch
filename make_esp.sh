@@ -53,11 +53,15 @@ mmd -i "$VOL" ::/EFI/BOOT
 # The loader itself.  BOOTX64.EFI is the standard removable-media path for a
 # 64-bit host firmware; the inner 32-bit firmware will look for its own
 # architecture's default path (BOOTIA32.EFI) or any configured Boot#### option.
-if [ -f "$PROJECT/BOOTX64.EFI" ]; then
-    echo "==> copying BOOTX64.EFI"
+if [ -f "$PROJECT/assets/BOOTX64.EFI" ]; then
+    echo "==> copying BOOTX64.EFI (from assets/)"
+    mcopy -i "$VOL" "$PROJECT/assets/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+elif [ -f "$PROJECT/BOOTX64.EFI" ]; then
+    echo "==> copying BOOTX64.EFI (locally built)"
     mcopy -i "$VOL" "$PROJECT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
 else
-    echo "!!  $PROJECT/BOOTX64.EFI not found - run 'make' first" >&2
+    echo "!!  no BOOTX64.EFI in assets/ or project root - run scripts/build-loader.sh" >&2
+    exit 1
 fi
 
 # Optional: mirror any OS tree the caller supplies.  No assumptions about its
